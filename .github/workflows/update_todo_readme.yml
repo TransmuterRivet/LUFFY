@@ -1,0 +1,90 @@
+name: Update README TODO list
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-todo-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Refresh TODO entries from changed Python files
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+
+          readme_path = Path('README.md')
+          text = readme_path.read_text(encoding='utf-8')
+          start_marker = '### 📝 Complete TODO List\n\n'
+          end_marker = '\n\n## 🤝 Contributing'
+          if start_marker not in text or end_marker not in text:
+              raise SystemExit('Could not locate the README TODO section')
+
+          section_start = text.index(start_marker) + len(start_marker)
+          section_end = text.index(end_marker, section_start)
+          section = text[section_start:section_end]
+
+          entry_pattern = re.compile(r'^- \[ \] \*\*(.+?):(\d+)\*\* - (.*)$')
+          entries = []
+          for line in section.splitlines():
+              match = entry_pattern.match(line)
+              if not match:
+                  raise SystemExit(f'Unexpected README TODO line: {line!r}')
+              entries.append((match.group(1), int(match.group(2)), match.group(3)))
+
+          changed_files = subprocess.check_output(
+              ['git', 'diff', '--name-only', 'origin/main...HEAD', '--', '*.py'],
+              text=True,
+          ).splitlines()
+          if not changed_files:
+              raise SystemExit('No Python files changed between main and dev')
+          print('Changed Python files:', changed_files)
+
+          todo_pattern = re.compile(r'^\s*#\s*TODO\s*:?\s*(.*?)\s*$')
+          changed_set = set(changed_files)
+          entries = [entry for entry in entries if entry[0] not in changed_set]
+
+          for path in changed_files:
+              lines = Path(path).read_text(encoding='utf-8').splitlines()
+              path_todos = []
+              for line_number, line in enumerate(lines, 1):
+                  match = todo_pattern.match(line)
+                  if match:
+                      path_todos.append((path, line_number, match.group(1)))
+              print(f'{path}: {len(path_todos)} remaining TODOs')
+              for todo in path_todos:
+                  print(f'  {todo[0]}:{todo[1]} - {todo[2]}')
+              entries.extend(path_todos)
+
+          entries.sort(key=lambda entry: (entry[0], entry[1]))
+          new_section = '\n'.join(
+              f'- [ ] **{path}:{line_number}** - {message}'
+              for path, line_number, message in entries
+          )
+          updated_text = text[:section_start] + new_section + text[section_end:]
+          readme_path.write_text(updated_text, encoding='utf-8')
+          print(f'Wrote {len(entries)} TODO entries')
+          PY
+
+      - name: Commit README and remove temporary workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git rm .github/workflows/update_todo_readme.yml
+          if git diff --cached --quiet; then
+            echo 'No README changes were needed'
+          else
+            git commit -m "docs: update complete TODO list for dev changes"
+            git push origin HEAD:dev
+          fi
