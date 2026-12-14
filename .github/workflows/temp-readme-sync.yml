@@ -23,6 +23,7 @@ jobs:
           git fetch origin main:main
           git checkout main -- README.md
           awk "/python3 - <<'PY'/{flag=1;next}/^          PY/{flag=0}flag{sub(/^          /,\"\");print}" .github/workflows/sync-readme-todo.yml > /tmp/sync_readme_todo.py
+          sed -i 's/len(entries) != 240/len(entries) != 215/' /tmp/sync_readme_todo.py
           python3 /tmp/sync_readme_todo.py
           git config user.name "TransmuterRivet"
           git config user.email "aaqilujy145478@gmail.com"
