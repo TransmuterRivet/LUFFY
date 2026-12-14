@@ -1,0 +1,132 @@
+name: Sync README TODO list
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-readme-todo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Restore README baseline from main
+        run: |
+          git fetch origin main:main
+          git checkout main -- README.md
+
+      - name: Apply main-to-dev TODO updates
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import subprocess
+
+          readme_path = pathlib.Path("README.md")
+          text = readme_path.read_text()
+
+          removals = [
+              ("luffy/deepscaler/utils.py", 45, "Implement OpenAI API client initialization"),
+              ("luffy/deepscaler/utils.py", 46, "Add proper authentication handling"),
+              ("luffy/deepscaler/utils.py", 47, "Implement exponential backoff retry logic for rate limits"),
+              ("luffy/deepscaler/utils.py", 48, "Add comprehensive error handling for different API errors"),
+              ("luffy/deepscaler/utils.py", 49, "Implement response parsing and validation"),
+              ("luffy/verl/verl/protocol.py", 114, "Implement batch dimension folding for efficient processing"),
+              ("luffy/verl/verl/protocol.py", 115, "Add validation for batch size compatibility"),
+              ("luffy/verl/verl/protocol.py", 116, "Handle edge cases where batch_size is not divisible by new_batch_size"),
+              ("luffy/verl/verl/protocol.py", 131, "Implement batch dimension unfolding functionality"),
+              ("luffy/verl/verl/protocol.py", 132, "Add support for variable batch dimensions"),
+              ("luffy/verl/verl/protocol.py", 134, "Handle non-tensor batch data reshaping properly"),
+          ]
+
+          updates = [
+              ("luffy/deepscaler/utils.py", 50, 45, "Add logging for API calls and errors"),
+              ("luffy/deepscaler/utils.py", 51, 46, "Support batch processing for multiple prompts"),
+              ("luffy/deepscaler/utils.py", 52, 47, "Add timeout configuration for API calls"),
+              ("luffy/verl/verl/protocol.py", 117, 114, "Optimize memory usage during tensor reshaping"),
+              ("luffy/verl/verl/protocol.py", 118, 115, "Add support for different tensor types and shapes"),
+              ("luffy/verl/verl/protocol.py", 133, 136, "Optimize tensor view operations for performance"),
+              ("luffy/verl/verl/protocol.py", 135, 137, "Add error handling for invalid batch dimensions"),
+              ("luffy/verl/verl/protocol.py", 156, 169, "(zhangchi.usc1992) add consistency check"),
+              ("luffy/verl/verl/protocol.py", 252, 265, "we can actually lift this restriction if needed"),
+              ("luffy/verl/verl/protocol.py", 338, 351, "(zhangchi.usc1992) whether to copy"),
+          ]
+
+          for path, line, description in removals:
+              pattern = re.compile(
+                  r"^- \[ \] \*\*" + re.escape(path) + r":" + str(line) +
+                  r"\*\* - " + re.escape(description) + r"\n",
+                  re.M,
+              )
+              text, count = pattern.subn("", text, count=1)
+              if count != 1:
+                  raise SystemExit(f"Expected one removal for {path}:{line}, got {count}")
+
+          for path, old_line, new_line, description in updates:
+              pattern = re.compile(
+                  r"^(- \[ \] \*\*" + re.escape(path) + r":)" + str(old_line) +
+                  r"(\*\* - " + re.escape(description) + r")$",
+                  re.M,
+              )
+              text, count = pattern.subn(
+                  lambda match: match.group(1) + str(new_line) + match.group(2),
+                  text,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit(f"Expected one update for {path}:{old_line}, got {count}")
+
+          readme_path.write_text(text)
+
+          entry_re = re.compile(r"^- \[ \] \*\*(?P<path>[^:]+):(?P<line>\d+)\*\* - (?P<description>.*)$")
+          entries = []
+          for line in text.splitlines():
+              match = entry_re.match(line)
+              if match:
+                  entries.append((match.group("path"), int(match.group("line")), match.group("description")))
+
+          if len(entries) != 240:
+              raise SystemExit(f"Expected 240 README TODO entries, found {len(entries)}")
+
+          utils_entries = [line for path, line, _ in entries if path == "luffy/deepscaler/utils.py"]
+          protocol_entries = [line for path, line, _ in entries if path == "luffy/verl/verl/protocol.py"]
+          if utils_entries != [45, 46, 47]:
+              raise SystemExit(f"Unexpected utils entries: {utils_entries}")
+          if protocol_entries != [114, 115, 136, 137, 169, 265, 351]:
+              raise SystemExit(f"Unexpected protocol entries: {protocol_entries}")
+
+          by_path = {}
+          for path, line, _ in entries:
+              by_path.setdefault(path, []).append(line)
+          for path, lines in by_path.items():
+              if lines != sorted(lines):
+                  raise SystemExit(f"Line numbers are not increasing for {path}: {lines}")
+
+          changed_py = subprocess.check_output(
+              ["git", "diff", "--name-only", "main...dev", "--", "*.py"],
+              text=True,
+          ).split()
+          for path, line, _ in entries:
+              if path in changed_py:
+                  source_lines = pathlib.Path(path).read_text().splitlines()
+                  if not (1 <= line <= len(source_lines)) or "TODO" not in source_lines[line - 1]:
+                      raise SystemExit(f"README entry does not point to a TODO: {path}:{line}")
+
+          print(f"Validated {len(entries)} TODO entries across {len(by_path)} files")
+          print("Changed Python files:", ", ".join(changed_py))
+          PY
+
+      - name: Commit and push README update
+        run: |
+          git config user.name "TransmuterRivet"
+          git config user.email "aaqilujy145478@gmail.com"
+          git add README.md
+          git commit -m "docs: synchronize TODO list with dev implementations"
+          git push origin dev
