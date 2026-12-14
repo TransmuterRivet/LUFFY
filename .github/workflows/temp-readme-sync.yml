@@ -1,0 +1,31 @@
+name: Temp README Sync
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Restore README baseline and run sync script
+        run: |
+          set -euo pipefail
+          git fetch origin main:main
+          git checkout main -- README.md
+          awk "/python3 - <<'PY'/{flag=1;next}/^          PY/{flag=0}flag{sub(/^          /,\"\");print}" .github/workflows/sync-readme-todo.yml > /tmp/sync_readme_todo.py
+          python3 /tmp/sync_readme_todo.py
+          git config user.name "TransmuterRivet"
+          git config user.email "aaqilujy145478@gmail.com"
+          git add README.md
+          git commit -m "docs: synchronize TODO list with dev implementations"
+          git push origin dev
