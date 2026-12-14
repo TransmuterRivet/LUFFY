@@ -23,8 +23,29 @@ jobs:
           git fetch origin main:main
           git checkout main -- README.md
           awk "/python3 - <<'PY'/{flag=1;next}/^          PY/{flag=0}flag{sub(/^          /,\"\");print}" .github/workflows/sync-readme-todo.yml > /tmp/sync_readme_todo.py
-          sed -i 's/len(entries) != 240/len(entries) != 215/' /tmp/sync_readme_todo.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('/tmp/sync_readme_todo.py')
+          s = p.read_text()
+          s = s.replace('len(entries) != 240', 'len(entries) != 215')
+          s = s.replace(
+              'if utils_entries != [45, 46, 47]:',
+              'if utils_entries != [45, 46, 47, 107, 108, 109, 110, 111, 112, 113, 114]:'
+          )
+          gemini_updates = '''    ("luffy/deepscaler/utils.py", 88, 107, "Implement Vertex AI initialization and authentication"),
+    ("luffy/deepscaler/utils.py", 89, 108, "Configure safety settings for content generation"),
+    ("luffy/deepscaler/utils.py", 90, 109, "Set up GenerativeModel with proper system instructions"),
+    ("luffy/deepscaler/utils.py", 91, 110, "Implement retry logic with exponential backoff"),
+    ("luffy/deepscaler/utils.py", 92, 111, "Add comprehensive error handling for API access issues"),
+    ("luffy/deepscaler/utils.py", 93, 112, "Handle rate limiting and quota management"),
+    ("luffy/deepscaler/utils.py", 94, 113, "Implement response validation and text extraction"),
+    ("luffy/deepscaler/utils.py", 95, 114, "Add support for different generation configurations"),
+'''
+          s = s.replace('updates = [\n', 'updates = [\n' + gemini_updates, 1)
+          p.write_text(s)
+          PY
           python3 /tmp/sync_readme_todo.py
+          git rm -f .github/workflows/sync-readme-todo.yml
           git config user.name "TransmuterRivet"
           git config user.email "aaqilujy145478@gmail.com"
           git add README.md
